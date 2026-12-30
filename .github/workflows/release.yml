@@ -73,9 +73,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes musl-tools vim
-      - name: Install macOS Vim
-        if: runner.os == 'macOS'
-        run: brew install vim
       - name: Install Windows Vim
         if: runner.os == 'Windows'
         shell: pwsh
