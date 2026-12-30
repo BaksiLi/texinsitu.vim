@@ -14,18 +14,42 @@ let g:texinsitu_filetypes = get(g:, 'texinsitu_filetypes', ['tex', 'markdown', '
 command! -bar TexInsituToggle call texinsitu#toggle()
 command! -bar TexInsituInstall call texinsitu#install#run()
 
-function! s:Highlights() abort
-  highlight default link TexInsitu Special
-  " Scripts keep the formula colour; underline reads as below the baseline.
-  " Some terminals draw no italic, so there a superscript is also bold.
-  let l:id = synIDtrans(hlID('TexInsitu'))
+" A group's foreground as highlight arguments, for groups that keep its colour.
+" With a second group, true colour borrows one third from it.
+function! s:Colours(group, ...) abort
+  let l:id = synIDtrans(hlID(a:group))
   let l:colours = ''
   for [l:key, l:mode, l:what] in [['guifg', 'gui', 'fg#'], ['ctermfg', 'cterm', 'fg']]
     let l:value = synIDattr(l:id, l:what, l:mode)
+    let l:other = a:0 ? synIDattr(synIDtrans(hlID(a:1)), l:what, l:mode) : ''
+    if l:value[0] ==# '#' && l:other[0] ==# '#'
+      let l:value = '#'.join(map([1, 3, 5], {_, i -> printf('%02x',
+            \ (2 * str2nr(l:value[i : i + 1], 16) + str2nr(l:other[i : i + 1], 16)) / 3)}), '')
+    endif
     if !empty(l:value) | let l:colours .= ' '.l:key.'='.l:value | endif
   endfor
-  execute 'highlight default TexInsituSub gui=italic,underline cterm=italic,underline'.l:colours
-  execute 'highlight default TexInsituSup gui=italic cterm=italic,bold'.l:colours
+  return l:colours
+endfunction
+
+function! s:Highlights() abort
+  " Bring the formula closer to prose, then tint both script colours with
+  " the same amount of it. Light and dark would suggest a false hierarchy.
+  execute 'highlight default TexInsitu gui=NONE cterm=NONE'.s:Colours('Special', 'Normal')
+  let l:base = s:Colours('TexInsitu')
+  " A scheme can distinguish RGB colours but reuse a terminal palette index.
+  let l:mode = &termguicolors ? 'gui' : 'cterm'
+  let l:inks = map(['TexInsitu', 'Identifier', 'Constant'],
+        \ {_, name -> synIDattr(synIDtrans(hlID(name)), 'fg', l:mode)})
+  if has('gui_running') || index(l:inks, '') >= 0 || len(uniq(sort(l:inks))) < 3
+    execute 'highlight default TexInsituSub gui=italic,underline cterm=underline'.l:base
+    execute 'highlight default TexInsituSup gui=italic cterm=bold'.l:base
+  else
+    execute 'highlight default TexInsituSub gui=NONE cterm=NONE'.s:Colours('Identifier', 'TexInsitu')
+    execute 'highlight default TexInsituSup gui=NONE cterm=NONE'.s:Colours('Constant', 'TexInsitu')
+  endif
+  " Drawn strokes (fraction bars, radicals, frames) recede to the comment
+  " colour, without its italic, so the symbols they arrange stand out.
+  execute 'highlight default TexInsituRule gui=NONE cterm=NONE'.s:Colours('Comment')
 endfunction
 
 function! s:Wanted() abort

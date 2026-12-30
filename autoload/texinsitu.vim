@@ -19,14 +19,15 @@ function! texinsitu#enabled() abort
 endfunction
 
 let s:types = {'': 'TexInsituInline', 'sub': 'TexInsituSub',
-      \ 'sup': 'TexInsituSup', 'row': 'TexInsituRow'}
+      \ 'sup': 'TexInsituSup', 'row': 'TexInsituRow', 'rule': 'TexInsituRule',
+      \ 'tail': 'TexInsituTail'}
 
 function! s:WritingBuffer() abort
   return &l:buftype ==# '' && index(g:texinsitu_filetypes, &l:filetype) >= 0
 endfunction
 
 function! texinsitu#leave() abort
-  for l:id in get(w:, 'texinsitu_matches', [])
+  for l:id in flatten(values(get(w:, 'texinsitu_matches', {})))
     silent! call matchdelete(l:id)
   endfor
   unlet! w:texinsitu_matches
@@ -57,18 +58,22 @@ function! texinsitu#syntax() abort
   endtry
 endfunction
 
-function! s:Conceal(positions) abort
-  for l:id in get(w:, 'texinsitu_matches', [])
-    silent! call matchdelete(l:id)
-  endfor
+" Hide source in this window, given as {group of lines: positions}. Moving the
+" cursor replaces one or two groups; one match per formula would slow redraws.
+let s:group = 8
+function! s:Conceal(groups) abort
   if !exists('w:texinsitu_options')
     let w:texinsitu_options = [&l:conceallevel, &l:concealcursor]
   endif
   setlocal conceallevel=2 concealcursor=nvic
-  let w:texinsitu_matches = []
-  for l:offset in range(0, len(a:positions) - 1, 8)
-    call add(w:texinsitu_matches, matchaddpos('Conceal',
-          \ a:positions[l:offset : l:offset + 7], 100, -1, {'conceal': ''}))
+  let w:texinsitu_matches = get(w:, 'texinsitu_matches', {})
+  for [l:group, l:positions] in items(a:groups)
+    for l:id in get(w:texinsitu_matches, l:group, [])
+      silent! call matchdelete(l:id)
+    endfor
+    " matchaddpos() takes eight positions.
+    let w:texinsitu_matches[l:group] = map(range(0, len(l:positions) - 1, 8),
+          \ {_, i -> matchaddpos('Conceal', l:positions[i : i + 7], 100, -1, {'conceal': ''})})
   endfor
 endfunction
 
@@ -89,57 +94,84 @@ function! s:RowWidth(row) abort
   return strdisplaywidth(join(map(copy(a:row), 'v:val[0]'), ''))
 endfunction
 
-" Keep closing punctuation beside inline math. Vim counts both the hidden
-" source and virtual text when wrapping, so reserve room for the whole group.
-function! s:InlineTail(f) abort
-  return matchstr(strpart(a:f.line, a:f.last[1] - 1),
+" Punctuation around inline math stays beside it: `(` before, `).` after.
+function! s:Measure(f) abort
+  let l:before = strpart(a:f.line, 0, a:f.first[1] - 1)
+  let a:f.open = matchstr(l:before, '[(\[（「『【《〈“‘]*$')
+  let a:f.tail = matchstr(strpart(a:f.line, a:f.last[1] - 1),
         \ '^[.,;:!?)\]。，、；：！？）」』】》〉”’]*')
-endfunction
-
-function! s:InlineWidth(f) abort
-  let l:tail = s:InlineTail(a:f)
-  return empty(l:tail) ? 0 : s:RowWidth(a:f.segments)
-        \ + strdisplaywidth(strpart(a:f.line, a:f.first[1] - 1,
-        \ a:f.last[1] - a:f.first[1]).l:tail)
+  " Cells shown, and cells Vim counts when it wraps: hidden source is wrapped.
+  let a:f.seen = strdisplaywidth(a:f.open.a:f.tail) + s:RowWidth(a:f.segments)
+  let a:f.counted = a:f.seen + strdisplaywidth(strpart(a:f.line,
+        \ a:f.first[1] - 1, a:f.last[1] - a:f.first[1]))
 endfunction
 
 function! s:VirtualCol(win, pos) abort
   return str2nr(trim(win_execute(a:win, 'echo virtcol('.string(a:pos).')')))
 endfunction
 
+" Whether the space after an inline formula starts a screen row. Vim wraps at
+" the hidden source, whose tail can reach the next row and leave that space
+" there, as an indent before the prose.
+function! s:Gap(win, f, columns) abort
+  let [l:lnum, l:col] = a:f.first
+  let l:after = a:f.last[1] + strlen(a:f.carried)
+  if a:f.line[l:after - 1] !=# ' ' || !getwinvar(a:win, '&wrap') | return 0 | endif
+  " Measure the visible text from its start: after it come the hidden source
+  " and, if that begins a row, a continuation marker.
+  let [l:start, l:space] = json_decode(win_execute(a:win, printf(
+        \ 'echo [%s, virtcol([%d, %d])]', l:col > 1 ? 'virtcol(['.l:lnum.', '.(l:col - 1).'])' : 0,
+        \ l:lnum, l:after)))
+  return (l:start + s:RowWidth(a:f.segments) + strdisplaywidth(a:f.carried) - 1) / a:columns != (l:space - 1) / a:columns
+endfunction
+
+" Inline math at its column. When the hidden source wraps, the rendering, its
+" punctuation and the end of the line can land on different screen rows. Keep
+" them together: start on a new row; or, ending a line, draw after the source;
+" or else draw the closing punctuation too, hiding the buffer's (`carried`).
+function! s:ShowInline(buf, f, columns, win) abort
+  let a:f.carried = ''
+  let l:col = a:f.first[1]
+  let l:wrap = getwinvar(a:win, '&wrap') && !empty(a:f.open.a:f.tail)
+  if l:wrap
+    let l:open = strdisplaywidth(a:f.open)
+    let l:room = a:columns - (s:VirtualCol(a:win, a:f.first) - 1 - l:open) % a:columns
+    let l:ends = a:f.last[1] - 1 + strlen(a:f.tail) == strlen(a:f.line)
+    let l:needed = l:ends ? a:f.counted : a:f.seen
+    if l:needed > l:room
+      call s:AddRow(a:buf, a:f, a:f.first[0], a:f.first[1] - strlen(a:f.open),
+            \ [[repeat(' ', l:room), '']])
+      let l:fresh = a:columns - (s:VirtualCol(a:win, a:f.first) - 1 - l:open) % a:columns
+      if (a:f.seen > l:room ? a:f.seen : l:needed) > l:fresh | call s:Hide(a:buf, a:f) | endif
+      if l:ends && empty(a:f.props)
+        let l:end = s:VirtualCol(a:win, a:f.last) - 1
+        if l:end % a:columns + a:f.seen - l:open <= a:columns | let l:col = a:f.last[1] | endif
+      endif
+    endif
+  endif
+  call s:AddRow(a:buf, a:f, a:f.first[0], l:col, a:f.segments)
+  if l:wrap && !empty(a:f.tail) && l:col == a:f.first[1]
+    let l:start = s:VirtualCol(a:win, a:f.first) - 1 - s:RowWidth(a:f.segments)
+    let l:end = s:VirtualCol(a:win, [a:f.last[0], a:f.last[1] + strlen(a:f.tail) - 1]) - 1
+    if l:start / a:columns != l:end / a:columns
+      let a:f.carried = a:f.tail
+      call s:AddRow(a:buf, a:f, a:f.first[0], l:col, [[a:f.tail, 'tail']])
+    endif
+  endif
+endfunction
+
 " Show one formula: inline segments at its column, or its grid over its lines.
 function! s:Show(buf, f, width, win) abort
   let a:f.props = []
   if !a:f.display
-    let l:needed = a:f.inline_width
-    if l:needed && getwinvar(a:win, '&wrap')
-      let l:columns = a:width + 2
-      let l:start = s:VirtualCol(a:win, a:f.first) - 1
-      let l:room = l:columns - l:start % l:columns
-      if l:needed > l:room
-        call s:AddRow(a:buf, a:f, a:f.first[0], a:f.first[1],
-              \ [[repeat(' ', l:room), '']])
-      endif
-    endif
-    call s:AddRow(a:buf, a:f, a:f.first[0], a:f.first[1], a:f.segments)
-    if l:needed && getwinvar(a:win, '&wrap')
-      " Native columns also include hanging indent and continuation markers.
-      " If those still split the group, restore source instead of a stray mark.
-      let l:start = s:VirtualCol(a:win, a:f.first) - 1 - s:RowWidth(a:f.segments)
-      let l:end = s:VirtualCol(a:win,
-            \ [a:f.last[0], a:f.last[1] + strlen(s:InlineTail(a:f)) - 1]) - 1
-      if l:start / l:columns != l:end / l:columns
-        call s:Hide(a:buf, a:f)
-        return 0
-      endif
-    endif
-    return 1
+    call s:ShowInline(a:buf, a:f, a:width + 2, a:win)
+    return
   endif
   " A concealed source line still takes the screen rows its source needs, so
   " a grid row fits only in the room left beside it, and a wrapped line can
-  " end the grid but not sit inside it. Of the places where the most rows
-  " fit, the grid takes the one nearest the middle of its source lines, and
-  " rows that do not fit continue above.
+  " end the grid but not sit inside it. A complete grid stays centred among
+  " its source lines; otherwise use the earliest span fitting the most rows,
+  " with the remaining rows above.
   let l:lines = getbufline(a:buf, a:f.first[0], a:f.last[0])
   let l:columns = a:width + 2
   let [l:room, l:wrapped] = [[], []]
@@ -177,11 +209,10 @@ function! s:Show(buf, f, width, win) abort
       call s:AddRow(a:buf, a:f, a:f.first[0] + l:index, 1, l:texts[l:index])
     endif
   endfor
-  return 1
 endfunction
 
-" The most trailing rows of block that fit on consecutive lines, nearest the
-" middle of the lines, as [count, index of the line holding the last row].
+" The most trailing rows that fit on consecutive lines, centred if complete,
+" earliest otherwise, as [count, index of the line holding the last row].
 function! s:Place(block, room, wrapped) abort
   let [l:n, l:count, l:end, l:miss] = [len(a:block), 0, 0, 0]
   for l:last in range(len(a:room))
@@ -190,8 +221,9 @@ function! s:Place(block, room, wrapped) abort
           \ && s:RowWidth(a:block[l:n - 1 - l:k]) <= a:room[l:last - l:k]
       let l:k += 1
     endwhile
-    " Twice the distance between the grid's middle and the lines' middle.
-    let l:off = abs(2 * l:last - l:k + 2 - len(a:room))
+    " Centre complete grids; keep unused source below an overflowing grid.
+    let l:off = l:k < l:n ? l:last - l:k + 1
+          \ : abs(2 * l:last - l:k + 2 - len(a:room))
     if l:k > l:count || (l:k && l:k == l:count && l:off <= l:miss)
       let [l:count, l:end, l:miss] = [l:k, l:last, l:off]
     endif
@@ -211,7 +243,10 @@ function! s:Inside(f, line, col) abort
   if a:f.display
     return a:line >= a:f.first[0] && a:line <= a:f.last[0]
   endif
-  return a:line == a:f.first[0] && a:col >= a:f.first[1] && a:col < a:f.last[1]
+  " Carried punctuation is hidden, so the cursor on it reveals the formula. It
+  " stays carried while revealed: the answer must not change with the view.
+  return a:line == a:f.first[0] && a:col >= a:f.first[1]
+        \ && a:col < a:f.last[1] + strlen(get(a:f, 'carried', ''))
 endfunction
 
 " Formulas being edited in any view show source; all others are rendered.
@@ -236,6 +271,9 @@ function! s:Active(buf, state) abort
 endfunction
 
 function! texinsitu#paint(buf, ...) abort
+  " CursorMoved comes before Vim reports the edit that moved the cursor. Take
+  " that edit first, or formulas are drawn at lines and columns now gone.
+  call listener_flush(a:buf)
   let l:state = getbufvar(a:buf, 'texinsitu', {})
   let l:windows = s:Windows(a:buf)
   if !has_key(l:state, 'formulas') || empty(l:windows) | return | endif
@@ -269,7 +307,9 @@ function! texinsitu#paint(buf, ...) abort
         let l:affected[l:neighbour.id] = l:neighbour
       endfor
     endfor
-    let l:formulas = map(sort(keys(l:affected), 'n'), 'l:affected[v:val]')
+    " In reading order, as each is placed after those before it. Keys are
+    " strings, which 'n' would all count as 0.
+    let l:formulas = map(sort(keys(l:affected), 'N'), 'l:affected[v:val]')
   endif
   let l:wanted = l:full ? {} : copy(l:state.shown)
   let l:before = {}
@@ -277,11 +317,9 @@ function! texinsitu#paint(buf, ...) abort
   for l:f in l:formulas
     let l:before[l:f.id] = has_key(l:state.shown, l:f.id)
     if has_key(l:wanted, l:f.id) | call remove(l:wanted, l:f.id) | endif
-    let l:tail = l:f.display ? 0 : l:f.inline_width
     " Shared text properties cannot place different padding in unequal views.
-    " When the group cannot fit, leave this formula as editable source.
-    let l:fits = l:f.display ? l:f.width <= l:width
-          \ : !l:tail || (l:shared && (!l:layouts[0][1] || l:tail <= l:width))
+    let l:fits = l:f.display ? strdisplaywidth('│ ') + l:f.width <= l:width + 2
+          \ : l:shared || empty(l:f.open.l:f.tail)
     if index(l:signature[0], l:f.id) < 0 && l:fits
       let l:wanted[l:f.id] = l:f
     endif
@@ -311,24 +349,46 @@ function! texinsitu#paint(buf, ...) abort
   for l:f in l:formulas
     let l:id = l:f.id
     if !has_key(l:wanted, l:id) | continue | endif
-    if !has_key(l:state.shown, l:id) && !s:Show(a:buf, l:f, l:width, l:windows[0].winid)
-      call remove(l:wanted, l:id)
+    if has_key(l:state.shown, l:id) | continue | endif
+    call s:Show(a:buf, l:f, l:width, l:windows[0].winid)
+    if !l:f.display
+      let l:f.gap = l:shared && s:Gap(l:windows[0].winid, l:f, l:width + 2)
     endif
   endfor
   let l:state.shown = l:wanted
-  if empty(l:previous) || l:previous[2] !=# l:signature[2]
+  if l:resized || empty(l:previous) || l:previous[2] !=# l:signature[2]
         \ || !empty(filter(copy(l:formulas), 'l:before[v:val.id] != has_key(l:wanted, v:val.id)'))
-    call s:Refresh(l:state)
+    call s:Refresh(l:state, l:full ? [] : l:formulas)
   endif
 endfunction
 
-function! s:Refresh(state) abort
-  let l:positions = []
-  for l:f in values(a:state.shown)
-    call extend(l:positions, l:f.spans)
+" Hide the source of shown formulas: all, or those in the groups of `changed`.
+function! s:Refresh(state, changed) abort
+  let l:groups = {}
+  for l:f in a:changed | let l:groups[l:f.first[0] / s:group] = [] | endfor
+  let l:formulas = values(a:state.shown)
+  if empty(a:changed)
+    " Groups may have emptied or moved, so start each window afresh.
+    for l:winid in a:state.painted[2]
+      call win_execute(l:winid, 'call texinsitu#leave()')
+    endfor
+  else
+    let l:formulas = []
+    for l:group in keys(l:groups)
+      for l:lnum in range(l:group * s:group, l:group * s:group + s:group - 1)
+        call extend(l:formulas, filter(copy(get(a:state.byline, l:lnum, [])),
+              \ 'v:val.first[0] == l:lnum && has_key(a:state.shown, v:val.id)'))
+      endfor
+    endfor
+  endif
+  for l:f in l:formulas
+    let l:group = l:f.first[0] / s:group
+    let l:groups[l:group] = get(l:groups, l:group, []) + l:f.spans
+    let l:hidden = l:f.display ? 0 : strlen(l:f.carried) + l:f.gap
+    if l:hidden | call add(l:groups[l:group], l:f.last + [l:hidden]) | endif
   endfor
   for l:winid in a:state.painted[2]
-    call win_execute(l:winid, 'call '.expand('<SID>').'Conceal('.string(l:positions).')')
+    call win_execute(l:winid, 'call '.expand('<SID>').'Conceal('.string(l:groups).')')
   endfor
 endfunction
 
@@ -350,7 +410,7 @@ function! s:Install(buf, formulas) abort
     let l:f = a:formulas[l:index]
     let l:f.id = l:index + 1
     let l:f.line = getbufline(a:buf, l:f.first[0])[0]
-    if !l:f.display | let l:f.inline_width = s:InlineWidth(l:f) | endif
+    if !l:f.display | call s:Measure(l:f) | endif
   endfor
   call extend(l:state, {'formulas': a:formulas, 'shown': {}, 'painted': []})
   call s:Index(l:state)
@@ -396,7 +456,7 @@ function! s:Edited(buf, start, end, added, changes) abort
           let l:f.spans[0][1] += l:delta
           let l:moved = 1
         endif
-        let l:f.inline_width = s:InlineWidth(l:f)
+        call s:Measure(l:f)
         continue
       endif
     endif
@@ -422,7 +482,7 @@ function! s:Edited(buf, start, end, added, changes) abort
   if l:line isnot v:null || l:dropped
     call texinsitu#paint(a:buf, l:line isnot v:null ? a:start : 0)
   elseif l:moved && !empty(l:state.painted)
-    call s:Refresh(l:state)
+    call s:Refresh(l:state, [])
   endif
 endfunction
 
@@ -472,6 +532,7 @@ function! s:Rendered(channel, output) abort
   let l:state = getbufvar(l:buf, 'texinsitu', {})
   if get(l:state, 'request') != l:reply.id | return | endif
   unlet l:state.request
+  if has_key(l:reply, 'error') | return s:Error(a:channel, l:reply.error) | endif
   if getbufvar(l:buf, 'changedtick') == l:state.parsed
     call s:Install(l:buf, l:reply.formulas)
   else
@@ -507,9 +568,12 @@ function! s:Parse(buf, ...) abort
 endfunction
 
 " Cell widths as Vim counts them, so the kernel's grids line up on screen.
+" Some terminals draw no italic, so there variables in scripts are Unicode
+" script letters. A GUI has real italic.
 function! s:Cells() abort
   return {'wide': &ambiwidth ==# 'double' ? v:true : v:false,
-        \ 'overrides': exists('*getcellwidths') ? getcellwidths() : []}
+        \ 'overrides': exists('*getcellwidths') ? getcellwidths() : [],
+        \ 'script_letters': has('gui_running') ? v:false : v:true}
 endfunction
 
 function! s:Context(buf) abort
@@ -573,7 +637,8 @@ function! texinsitu#enter() abort
   for l:type in values(s:types)
     if empty(prop_type_get(l:type))
       call prop_type_add(l:type, {'combine': 0,
-            \ 'highlight': l:type =~# 'Sub\|Sup' ? l:type : 'TexInsitu'})
+            \ 'highlight': l:type ==# 'TexInsituTail' ? 'Normal'
+            \ : l:type =~# 'Sub\|Sup\|Rule' ? l:type : 'TexInsitu'})
     endif
   endfor
   let l:state = get(b:, 'texinsitu', {})
@@ -588,7 +653,12 @@ function! texinsitu#enter() abort
     call s:Parse(bufnr('%'))
   endif
   " The window owns reveal from the start, before the first parse returns.
-  if !exists('w:texinsitu_matches') | call s:Conceal([]) | endif
+  " A window that left the buffer gave up its matches, so paint them again even
+  " though nothing else changed.
+  if !exists('w:texinsitu_matches')
+    call s:Conceal({})
+    let b:texinsitu.painted = []
+  endif
   call texinsitu#paint(bufnr('%'))
 endfunction
 

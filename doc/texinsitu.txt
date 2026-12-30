@@ -6,9 +6,10 @@ Formulas in TeX, Markdown and Cogitatum buffers are rendered at their source
 position. Move the cursor into a formula to see and edit its TeX; move out to
 see the rendering again. The buffer always holds source.
 
-Closing punctuation wraps with inline math. A formula stays source when the
-combined source and rendering cannot fit, or unequal views need different
-wrap positions.
+Punctuation wraps with the inline math it opens or closes. Vim wraps a line at
+its source width, so a formula whose source outgrows the row may leave a blank
+row or a short one. Math beside punctuation stays source while windows of
+unequal layout show the same buffer.
 
 Requires Vim 9.0.0121+ with |+textprop|, |+conceal| and |+job|, and the kernel
 installed as described in |texinsitu-install|.
@@ -75,10 +76,20 @@ unchanged. Toggling off restores the window's 'conceallevel' and
 
 HIGHLIGHTS					*texinsitu-highlights*
 
-TexInsitu	Rendered formulas. Linked to |hl-Special| by default.
-TexInsituSub	Letter subscripts: TexInsitu colour, italic, underlined.
-TexInsituSup	Letter superscripts: TexInsitu colour, italic; bold too in a
-		terminal, where italic may be missing.
+TexInsitu	Rendered formulas. Two parts |hl-Special| to one part
+		|hl-Normal| in true colour, otherwise |hl-Special|.
+TexInsituSub	Subscripts. In a GUI, letters only: TexInsitu colour, italic,
+		underlined. In a terminal: two parts |hl-Identifier| to one
+		part TexInsitu, or |hl-Identifier| without true colour.
+TexInsituSup	Superscripts. In a GUI, letters only: TexInsitu colour, italic.
+		In a terminal: likewise, with the colour of Constant.
+		If the colour scheme does not give these two and TexInsitu
+		distinct colours, a terminal underlines subscripts and draws
+		superscripts bold. Digits, and in a terminal variables, are
+		written as Unicode script characters where those exist.
+TexInsituRule	Drawn strokes: fraction bars, radicals, braces and frames.
+		The |hl-Comment| colour without its attributes, so the
+		symbols they arrange stand out.
 
 FUNCTIONS					*texinsitu-functions*
 
