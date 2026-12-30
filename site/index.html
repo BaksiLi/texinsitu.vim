@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="TeX math in place in Vim. Try a formula and see it as text cells and as MathML.">
+  <!-- The family mark, from Onesimus doc/brand/onesimus-mark-small.svg. -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%2240 0 670 670%22 role=%22img%22 aria-label=%22Onesimus%22%3E%3Ctitle%3EOnesimus%3C/title%3E%3Cpath d=%22M375 10 697 332 375 654 53 332Z%22 fill=%22%23357873%22/%3E%3Ccircle cx=%22215%22 cy=%22178%22 r=%22138%22 fill=%22%23b4432d%22 stroke=%22%23f7f2e4%22 stroke-width=%2218%22/%3E%3Cpolygon points=%22130,105 320,105 320,150 275,150 275,385 520,150 465,150 465,105 672,105 175,598 175,150 130,150%22 fill=%22%23f7f2e4%22/%3E%3Cpolygon points=%22672,105 175,598 175,574 652,105%22 fill=%22%23c29a45%22/%3E%3Cpolygon points=%22130,105 320,105 320,150 275,150 275,385 520,150 465,150 465,105 672,105 175,598 175,150 130,150%22 fill=%22none%22 stroke=%22%2318242a%22 stroke-width=%2222%22/%3E%3C/svg%3E">
+  <title>TeXinsitu</title>
+  <style>/* style.css */</style>
+</head>
+<body>
+  <header>
+    <h1><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M1 15h4l5 9L14 4h13M17 13h9m-9 5h9"/></svg>TeXinsitu</h1>
+    <p>TeX math, in place in Vim.</p>
+    <nav aria-label="Project">
+      <a href="https://github.com/BaksiLi/texinsitu.vim#install">Install</a>
+      <a href="https://github.com/BaksiLi/texinsitu.vim">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <div class="column">
+    <section id="source">
+      <div class="head">
+        <h2><label for="tex">Source</label></h2>
+        <div class="modes" role="group" aria-label="Math style">
+          <button id="inline" aria-pressed="false">Inline</button>
+          <button id="display" aria-pressed="true">Display</button>
+        </div>
+      </div>
+      <textarea id="tex" placeholder="A formula, without $ signs" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+      <div class="foot"><p id="note"></p><button id="copyLink">Copy link</button></div>
+    </section>
+    <section id="specimens">
+      <div class="head"><h2>Specimens</h2></div>
+      <ol></ol>
+    </section>
+    </div>
+    <div class="column">
+    <section id="vim">
+      <div class="head">
+        <h2>Vim</h2>
+        <button id="mono" aria-pressed="false">Mono</button>
+        <button id="copyCells" aria-label="Copy Unicode text">Copy</button>
+      </div>
+      <div class="canvas"><div id="buffer"><span id="before"></span><button id="cells"></button><span id="after"></span></div></div>
+      <div class="foot"><p id="size"></p></div>
+    </section>
+    <section id="browser">
+      <div class="head">
+        <h2>Browser</h2>
+        <button id="copyMath" aria-label="Copy MathML">Copy</button>
+      </div>
+      <div class="canvas"><div id="typeset"></div></div>
+      <div class="foot"><p id="format"></p></div>
+    </section>
+    </div>
+  </main>
+  <footer>
+    <p id="status" role="status">Loading…</p>
+    <textarea hidden readonly rows="2" id="manual" aria-label="Copy manually"></textarea>
+    <nav aria-label="Related projects">
+      <a href="https://github.com/BaksiLi/webpreview.vim">WebPreview</a>
+      <a href="https://github.com/BaksiLi/mdtoc.vim">MdToc</a>
+      <a href="https://github.com/BaksiLi/Onesimus">Onesimus Vim</a>
+    </nav>
+  </footer>
+  <script>/* kernel.js */</script>
+  <script>/* app.js */</script>
+</body>
+</html>

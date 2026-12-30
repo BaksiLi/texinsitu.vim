@@ -46,6 +46,14 @@ at revision `9b2280dee4acb4da7d866dbaccad120b00949c27`.
 The complete upstream MIT notice is in
 [KaTeX-MIT.txt](LICENSES/KaTeX-MIT.txt) and the fixture's `license` field.
 
+**EB Garamond — playground text.** `site/fonts/` contains WOFF2 subsets of
+EB Garamond 1.003 from
+[google/fonts](https://github.com/google/fonts/tree/f8c1d3d6cc75e30d77130bdcbfbff27e3b6233fe/ofl/ebgaramond),
+cut with fontTools to basic Latin and a few punctuation marks. Small capitals
+are kept. The SIL Open Font License 1.1 is in
+[OFL.txt](site/fonts/OFL.txt). The Vim plugin and the
+kernel archives do not contain the font.
+
 **Unicode — East Asian Ambiguous widths.** `kernel/src/ambiguous.tsv` records
 Unicode **17.0.0** data exposed by Python's `unicodedata`. The versioned
 [Unicode Character Database](https://www.unicode.org/Public/17.0.0/ucd/ReadMe.txt)
