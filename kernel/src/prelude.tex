@@ -3,6 +3,16 @@
 \newcommand{\bm}[1]{\mathbf{#1}}
 \newcommand{\mathit}[1]{#1}
 \newcommand{\mathnormal}[1]{#1}
+\newcommand{\ensuremath}[1]{#1}
+\newcommand{\mathord}[1]{#1}
+\newcommand{\mathbin}[1]{#1}
+\newcommand{\mathrel}[1]{#1}
+\newcommand{\mathopen}[1]{#1}
+\newcommand{\mathclose}[1]{#1}
+\newcommand{\mathpunct}[1]{#1}
+\newcommand{\mathinner}[1]{#1}
+\newcommand{\mathds}[1]{\mathbb{#1}}
+\newcommand{\mathbbm}[1]{\mathbb{#1}}
 \newcommand{\textit}[1]{\text{#1}}
 \newcommand{\textsl}[1]{\text{#1}}
 \newcommand{\textup}[1]{\text{#1}}
@@ -13,12 +23,6 @@
 \newcommand{\color}[1]{}
 \newcommand{\colorbox}[2]{#2}
 \newcommand{\fcolorbox}[3]{#3}
-\newcommand{\boxed}[1]{#1}
-\newcommand{\overset}[2]{{#2}^{#1}}
-\newcommand{\stackrel}[2]{{#2}^{#1}}
-\newcommand{\underset}[2]{{#2}_{#1}}
-\newcommand{\xrightarrow}[2][]{\longrightarrow^{#2}}
-\newcommand{\xleftarrow}[2][]{\longleftarrow^{#2}}
 \newcommand{\argmin}{\operatorname{arg\,min}}
 \newcommand{\argmax}{\operatorname{arg\,max}}
 \newcommand{\N}{\mathbb{N}}
@@ -31,5 +35,9 @@
 \newcommand{\reals}{\mathbb{R}}
 \newcommand{\land}{\wedge}
 \newcommand{\lor}{\vee}
+% The named logic connectives include explicit spacing in TeX.
+\newcommand{\iff}{\;\Longleftrightarrow\;}
+\newcommand{\implies}{\;\Longrightarrow\;}
+\newcommand{\impliedby}{\;\Longleftarrow\;}
 \newcommand{\partial}{\partialup}
 \newcommand{\colon}{\text{:}\ }

@@ -3,7 +3,7 @@ name = "texinsitu"
 version = "0.1.1"
 edition = "2021"
 license = "MIT"
-description = "Find TeX math in TeX and Markdown sources and lay it out as text cells"
+description = "Render TeX mathematics as Unicode text cells or MathML"
 repository = "https://github.com/BaksiLi/texinsitu.vim"
 publish = false
 

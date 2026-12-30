@@ -1,4 +1,4 @@
-//! TeX formulas as text cells, independent of an editor or transport.
+//! TeX formulas as text cells or MathML, independent of an editor or transport.
 //!
 //! [`Kernel::document`] finds formulas in a source document and returns their
 //! positions and shared layouts. [`Kernel::layout`] takes a formula directly,
@@ -13,15 +13,22 @@
 //! assert_eq!(line.segments[0].0, "x²+α");
 //! ```
 //!
-//! This library ships with the Vim plugin. Its Rust API and JSON protocol
-//! are experimental; it is not a separately versioned core package yet.
+//! This library ships with the Vim plugin and shares its version. The Rust
+//! API may still change; other programs should use the JSON protocol
+//! described in `kernel/README.md`.
 
 mod engine;
+mod glyph;
 mod layout;
-mod math;
+mod mathml;
+mod row;
 mod scan;
+mod tex;
+mod tree;
 
-pub use engine::{Kernel, Layout, Mode, Rendered};
+pub use engine::{Kernel, Layout, Mode, Rendered, Target};
+pub use glyph::{Cells, Kind, Row};
 pub use layout::Display;
-pub use math::{Cells, Inline, Kind, Row};
+pub use mathml::MathMl;
+pub use row::Inline;
 pub use scan::Formula;

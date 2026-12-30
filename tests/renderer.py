@@ -64,7 +64,7 @@ DISPLAY = [
 
 def pieces(row):
     """Pieces as text: subscripts as _[..], superscripts as ^[..]."""
-    return "".join({"": "{}", "sub": "_[{}]", "sup": "^[{}]"}[kind].format(text)
+    return "".join({"": "{}", "rule": "{}", "sub": "_[{}]", "sup": "^[{}]"}[kind].format(text)
                    for text, kind in row)
 
 
@@ -94,9 +94,10 @@ class PersistentProtocolTest(unittest.TestCase):
                                 input="\n".join(requests) + "\n", capture_output=True,
                                 text=True, timeout=5, check=True)
         replies = [json.loads(reply) for reply in result.stdout.splitlines()]
-        self.assertEqual([reply["id"] for reply in replies], [before["id"], after["id"]])
-        self.assertEqual([[line(formula) for formula in reply["formulas"]] for reply in replies],
+        self.assertEqual([reply["id"] for reply in replies], [before["id"], None, "invalid", after["id"]])
+        self.assertEqual([[line(formula) for formula in reply["formulas"]] for reply in replies[::3]],
                          [["x²"], ["y²"]])
+        self.assertTrue(all("error" in reply for reply in replies[1:3]))
 
     def test_buffer_filetype_and_context_changes_are_document_local(self):
         source = [r"% $\bufferword$", r"\newcommand{\bufferword}{b}", r"$\bufferword$"]
@@ -206,10 +207,10 @@ class PersistentProtocolTest(unittest.TestCase):
                 result = self.kernel(source, "tex",
                                      cells={"overrides": [[0x2500, 0x2500, stroke_width]]})
                 self.assertEqual(len(result), 1)
-                self.assertEqual(result[0]["width"], 3)
-                self.assertEqual(grid(result[0]), ["x", bar + "+z", "y"])
+                self.assertEqual(result[0]["width"], 5)
+                self.assertEqual(grid(result[0]), ["x", bar + " + z", "y"])
         result = self.kernel(source, "tex")
-        self.assertEqual(grid(result[0]), ["x", "─+z", "y"])
+        self.assertEqual(grid(result[0]), ["x", "─ + z", "y"])
 
     def test_duplicate_layouts_keep_positions_when_moved_between_requests(self):
         source = [r"中文 $z_a$ and $z_a$"]
@@ -230,7 +231,8 @@ class PersistentProtocolTest(unittest.TestCase):
 class MathRendererTest(unittest.TestCase):
     def test_public_specimen_sheet(self):
         source = (ROOT / "examples/specimens.md").read_text().splitlines()
-        expected = ["x²+y₁₀", "P_[avg]^[tot]", "α−β+∂_[x]u", "ℝ⊃ℱ≠𝓕",
+        expected = ["x²+y₁₀", "P_[avg]^[tot]", "V_[g]²", "V_[g]²", "V_[₍g²₎]",
+                    "α−β+∂_[x]u", "ℝ⊃ℱ≠𝓕",
                     "á ö e̋", "64°", "₃", "125\u00a0nm", "z²", "ν"]
         for filetype in ("tex", "markdown", "cogitatum"):
             with self.subTest(filetype=filetype):
@@ -239,7 +241,8 @@ class MathRendererTest(unittest.TestCase):
                                  expected)
                 displays = [grid(value) for value in values if value["display"]]
                 self.assertEqual(displays,
-                                 [["  a²+b²        ─", "E=─────,    σ=√E.", "    N"]])
+                                 [["    a²+b²", "E = ─────,    σ = √E.", "      N"],
+                                  ["𝔉 ⊩ □p → □□p ⟺ ∀x y z (Rxy ∧ Ryz → Rxz)"]])
 
     def one(self, source, context=""):
         result = formulas([source], "tex", context)
@@ -251,10 +254,10 @@ class MathRendererTest(unittest.TestCase):
             (r"$Q^*$", "Q^[*]"), (r"$Q^\*$", "Q^[*]"), (r"$Q^{\*}$", "Q^[*]"),
             (r"$A_{\mathrm h}=12$", "A_[h]=12"),
             (r"$\Delta u_\sigma$", "Δu_[σ]"),
-            (r"$z_{ab}^{r+1}$", "z_[ab]^[r+1]"),
+            (r"$z_{ab}^{r+1}$", "z_[ab]^[⁽r+1⁾]"),
             (r"$v^{AB}+u_{CD}$", "v^[AB]+u_[CD]"),
             (r"$x^2+y_{10}$", "x²+y₁₀"),
-            (r"$e^{-x^2/2}$", "e^[−x²/2]"),
+            (r"$e^{-x^2/2}$", "e^[⁽−x²/2⁾]"),
         ]:
             with self.subTest(source=source):
                 value = self.one(source)
@@ -307,11 +310,11 @@ class MathRendererTest(unittest.TestCase):
 
     def test_display_block_scripts_ignore_spaces_newlines_and_comments(self):
         for base, expected, width in [
-            (r"\frac{a}{b}", ["a^[n]", "─ +z", "b_[i]"], 4),
-            (r"\sqrt{x}", [" ─^[n]", "√x_[i]+z"], 5),
-            (r"\left(\frac{a}{b}\right)", ["⎛a⎞^[n]", "⎜─⎟ +z", "⎝b⎠_[i]"], 6),
-            (r"\begin{pmatrix}a\\b\end{pmatrix}", ["⎛a⎞^[n]", "⎝b⎠_[i]+z"], 6),
-            (r"{\frac{a}{b}+c}", ["a  ^[n]", "─+c +z", "b  _[i]"], 6),
+            (r"\frac{a}{b}", ["a ^[n]", "─  + z", "b _[i]"], 6),
+            (r"\sqrt{x}", [" ┌─^[n]", "╲│x_[i] + z"], 8),
+            (r"\left(\frac{a}{b}\right)", ["⎛a⎞^[n]", "⎜─⎟ + z", "⎝b⎠_[i]"], 7),
+            (r"\begin{pmatrix}a\\b\end{pmatrix}", ["⎛a⎞^[n]", "⎝b⎠_[i] + z"], 8),
+            (r"{\frac{a}{b}+c}", ["a    ^[n]", "─ + c + z", "b    _[i]"], 9),
         ]:
             for gap in ["", " ", "\n", " % comment\n "]:
                 for script in ["_i^n", "^n_i"]:
@@ -321,16 +324,16 @@ class MathRendererTest(unittest.TestCase):
                         self.assertEqual(len(result), 1)
                         self.assertEqual(grid(result[0]), expected)
                         self.assertEqual(result[0]["width"], width)
-        self.assertEqual(grid(self.one(r"\[x _i ^n+y^2\]")), ["x_[i]^[n]+y²"])
+        self.assertEqual(grid(self.one(r"\[x _i ^n+y^2\]")), ["x_[i]^[n] + y²"])
 
     def test_display_style_declarations_after_scripts_keep_their_scope(self):
         for source, expected in [
             (r"\textstyle\sum\limits_i\displaystyle\frac{a}{b}+\sqrt{x}",
-             [" a  ─", "∑─+√x", "ib"]),
+             ["  a", "∑ ─ + √x", "i b"]),
             (r"\textstyle{\displaystyle\frac{a}{b}}_i\displaystyle\frac{c}{d}",
-             ["a c", "─ ─", "b_[i]d"]),
+             ["a  c", "─  ─", "b _[i]d"]),
             (r"\textstyle{\sum\limits_i\displaystyle\frac{a}{b}}+\frac{c}{d}",
-             [" a", "∑─+c/d", "ib"]),
+             ["  a", "∑ ─ + c/d", "i b"]),
         ]:
             with self.subTest(source=source):
                 self.assertEqual(grid(self.one(r"\[" + source + r"\]")), expected)
@@ -341,7 +344,7 @@ class MathRendererTest(unittest.TestCase):
                           r" \qquad \nu=2\pi f.", r"\end{equation}"], "tex")[0]
         rows = grid(value)
         self.assertEqual(len(rows), 3, rows)
-        self.assertIn("=R₁₂^[all](ν;ϕ),", rows[1])
+        self.assertIn(" = R₁₂^[all](ν;ϕ),", rows[1])
         self.assertEqual(rows[0].strip(), "A(ν)")
         value = formulas([r"\[", r"J=\frac{1}{B_c}\sum_{a=1}^{B_c}r_{ab}", r"\]"], "tex")[0]
         rows = grid(value)
@@ -367,8 +370,8 @@ class MathRendererTest(unittest.TestCase):
         rows = grid(value)
         # The brace is exactly as tall as the two aligned rows.
         self.assertEqual(len(rows), 2, rows)
-        self.assertIn("Ω_[ok]=⎱", rows[1])
-        self.assertIn("Ω_[all] : N_[src]≤50", rows[1])
+        self.assertIn("Ω_[ok] = ⎱", rows[1])
+        self.assertIn("Ω_[all] : N_[src] ≤ 50", rows[1])
         self.assertIn("⎰", rows[0])
         self.assertIn("B_[h]", rows[0])
         self.assertTrue(rows[0].endswith("⎱") and rows[1].endswith("⎰."), rows)
@@ -421,25 +424,134 @@ class MathRendererTest(unittest.TestCase):
             (r"$x\,\mathrm{d}x$", "x dx"), (r"$a\!b$", "ab"), (r"$a~b$", "a b"),
             (r"$\text{if } b$", "if b"), (r"$\{x:x>0\}$", "{x : x>0}"),
             (r"$x_{a:b}$", "x_[a:b]"), (r"$\_x$", "_x"),
-            (r"$\frac{a}b \cdot \frac{b}a = 1$", "a/b⋅b/a=1"), (r"$\arg\bar c$", "arg c̄"), (r"$\alpha\frac12$", "α1/2"),
+            (r"$\frac{a}b \cdot \frac{b}a = 1$", "a/b⋅b/a=1"), (r"$\arg\bar c$", "arg c̄"), (r"$\alpha\frac12$", "α½"),
         ]:
             with self.subTest(source=source):
                 self.assertEqual(line(self.one(source)), expected)
+
+    def test_composition_is_unchanged_by_groups_and_macro_expansion(self):
+        context = (r"\newcommand{\partfrac}[2]{\frac{#1}{#2}}"
+                   r"\newcommand{\diff}{-}")
+        for equivalents in [
+            [r"x-\frac{a}{b}", r"{x-}{\frac{a}{b}}",
+             r"x{}-{}{\frac{a}{b}}{}", r"x\diff\partfrac{a}{b}"],
+            [r"\frac{a}{b}\leq x", r"{\frac{a}{b}}{\leq}x",
+             r"{}\frac{a}{b}{}{\leq}{}x", r"\partfrac{a}{b}\leq x"],
+            [r"\alpha\frac{a}{b}", r"\alpha{\frac{a}{b}}",
+             r"\alpha{}{\frac{a}{b}}"],
+            [r"\alpha x^{i_j}", r"\alpha{x^{i_j}}",
+             r"\alpha{{x^{i_j}}}"],
+            [r"\alpha x_{i^j}", r"\alpha{x_{i^j}}",
+             r"\alpha{{x_{i^j}}}"],
+        ]:
+            expected = self.one(r"\[" + equivalents[0] + r"\]", context)
+            for source in equivalents[1:]:
+                with self.subTest(source=source):
+                    value = self.one(r"\[" + source + r"\]", context)
+                    self.assertEqual(grid(value), grid(expected))
+                    self.assertEqual(value["width"], expected["width"])
+
+    def test_composition_explicit_display_fraction_stays_spatial_in_scripts(self):
+        for script, fraction_start, base_row in [("^", 0, 3), ("_", 1, 0)]:
+            with self.subTest(script=script):
+                rows = grid(self.one(r"\[x" + script + r"{\dfrac{a}{b}}\]"))
+                self.assertEqual(len(rows), 4, rows)
+                self.assertEqual(rows[base_row], "x")
+                fraction = rows[fraction_start:fraction_start + 3]
+                self.assertEqual([row.strip() for row in fraction], ["a", "─", "b"])
+                self.assertTrue(all(row.startswith(" ") for row in fraction), rows)
+                styled = grid(self.one(r"\[x" + script + r"{\dfrac{a_i}{b}}\]"))
+                self.assertEqual(len(styled), len(rows), styled)
+                self.assertEqual(styled[base_row], "x")
+                self.assertEqual(styled[fraction_start].strip(), "a_[i]")
+        self.assertEqual(grid(self.one(r"\[x^{\frac{a}{b}}\]")), ["x^[⁽a/b⁾]"])
+
+    def test_composition_command_arguments_stay_with_their_command(self):
+        for command in ("phantom", "hphantom", "vphantom"):
+            source = r"\[" + "\\" + command + r"{\frac ab}x\]"
+            with self.subTest(source=source):
+                self.assertEqual(grid(self.one(source)), ["x"])
+
+    def test_composition_fraction_spacing_does_not_double_explicit_spacing(self):
+        for operator, symbol in [("-", "−"), ("+", "+"), (r"\leq", "≤"),
+                                 (r"\not\sim", "∼\u0338")]:
+            for gap in ["", r"\,"]:
+                source = r"\frac{a}{b}" + gap + operator + gap + r"\frac{c}{d}"
+                with self.subTest(source=source):
+                    value = self.one(r"\[" + source + r"\]")
+                    self.assertEqual(grid(value)[1], f"─ {symbol} ─")
+                    self.assertEqual(value["width"], 5)
+
+    def test_composition_keeps_inline_math_and_negative_numbers_compact(self):
+        for source, expected in [
+            (r"-12+x=-3", "−12+x=−3"),
+            (r"x-\frac{a}{b}\leq-2", "x−a/b≤−2"),
+        ]:
+            with self.subTest(source=source):
+                value = self.one("$" + source + "$")
+                self.assertFalse(value["display"])
+                self.assertEqual(line(value), expected)
+        self.assertEqual(grid(self.one(r"\[-12+x=-3\]")), ["−12 + x = −3"])
+
+    def test_composition_lc_keeps_both_fraction_and_radical_styles(self):
+        rows = grid(self.one(
+            r"\[\omega_0=\frac1{\sqrt{LC}},\qquad Z=\sqrt{\frac LC}.\]"))
+        self.assertEqual(len(rows), 4, rows)
+        self.assertIn("┌", rows[0])
+        self.assertIn("1", rows[1])
+        self.assertIn("L", rows[1])
+        self.assertRegex(rows[2], r"^ω₀ = [^ ]")
+        self.assertIn("Z = ", rows[2])
+        self.assertIn("─", rows[2])
+        self.assertTrue(rows[2].endswith("."), rows)
+        self.assertIn("√(LC)", rows[3])
+        self.assertTrue(rows[3].endswith("C"), rows)
+
+    def test_root_scope_and_fence_clearance(self):
+        self.assertEqual(line(self.one(r"$\sqrt x+\sqrt[3]{y}+\sqrt{xy}$")), "√x+∛y+√(xy)")
+        self.assertEqual(line(self.one(r"$\sqrt{x}^2$")), "√(x)²")
+        self.assertEqual(grid(self.one(r"\[\sqrt{x}+\sqrt{\alpha}\]")), ["√x + √α"])
+        source = r"\[\left\lfloor\sqrt{\varepsilon/e_1}\right\rfloor\]"
+        self.assertEqual(grid(self.one(source)), ["⎢  ┌──── ⎥", "⎣ ╲│ε/e₁ ⎦"])
+        for wide in (False, True):
+            value = formulas([source], "tex", cells={"wide": wide})[0]
+            self.assertEqual((len(value["rows"]), value["baseline"]), (2, 1))
+            self.assertEqual(value["width"], 14 if wide else 10)
+
+    def test_composition_branch_count_stays_two_rows_inside_literal_wrapper(self):
+        source = ["Before.", r"\begin{samepage}", "$$",
+                  r"|n|\le n_{\max}=\left\lfloor\sqrt{\varepsilon/e_1}\right\rfloor,"
+                  r"\qquad N_{\mathrm{br}}\le2n_{\max}+1.",
+                  "$$", r"\end{samepage}", "After."]
+        for filetype in ("tex", "markdown", "cogitatum"):
+            with self.subTest(filetype=filetype):
+                result = formulas(source, filetype)
+                self.assertEqual(len(result), 1)
+                value = result[0]
+                rows = grid(value)
+                self.assertTrue(value["display"])
+                self.assertEqual(len(rows), 2, rows)
+                self.assertIn("─", rows[0])
+                self.assertIn("|n| ≤ n_[max] = ", rows[1])
+                self.assertIn("⎣ ╲│ε/e₁ ⎦,", rows[1])
+                self.assertTrue(rows[1].endswith("N_[br] ≤ 2n_[max] + 1."), rows)
+                self.assertEqual((value["first"][0], value["last"][0]), (3, 5))
+                self.assertEqual([span[0] for span in value["spans"]], [3, 4, 5])
 
     def test_environments(self):
         def rows(*lines):
             return grid(formulas([r"\[", *lines, r"\]"], "tex")[0])
         self.assertEqual(rows(r"f=\begin{cases} a+1 & b\text{ odd}\\",
                               r"a & b=0\\ a-1 & \text{else}\end{cases}"),
-                         ["  ⎧a+1   b odd", "f=⎨a     b=0", "  ⎩a−1   else"])
+                         ["    ⎧a+1   b odd", "f = ⎨a     b=0", "    ⎩a−1   else"])
         self.assertEqual(rows(r"\begin{rcases} a & b\\ c & d\end{rcases}\Rightarrow x"),
-                         ["a   b⎱", "c   d⎰⇒x"])
+                         ["a   b⎱", "c   d⎰ ⇒ x"])
         self.assertEqual(rows(r"\begin{gathered} x=1\\ y=22 \end{gathered}"),
-                         [" x=1", "y=22"])
+                         [" x = 1", "y = 22"])
         # Ragged rows, a final \\, \nonumber and \tag all as TeX allows.
         self.assertEqual(rows(r"\begin{align} a &= 1 & b &= 2 \\",
                               r"\nonumber a &\neq b \tag{3}\\ \end{align}"),
-                         ["a=1   b=2", "a≠b"])
+                         ["a = 1   b = 2", "a ≠ b"])
         for source in [r"\begin{split} a&=b\\&=c\end{split}",
                        r"\begin{alignedat}{2} a&=b & c&=d\end{alignedat}",
                        r"\begin{array}{|rl:c||}1&2&3\end{array}"]:
@@ -453,7 +565,7 @@ class MathRendererTest(unittest.TestCase):
             (r"$p\land q\lor r$", "p∧q∨r"),
             (r"$a\overset{\Delta}{=}b\stackrel{?}{=}c\overset{\mathrm{def}}{=}d$", "a≜b≟c≝d"),
             (r"$\text{Gal}(\bar a/a)\rarr\N\R$", "Gal(ā/a)→ℕℝ"),
-            (r"$x\coloneqq\varGamma\plusmn\cfrac{1}{2}$", "x≔Γ±1/2"),
+            (r"$x\coloneqq\varGamma\plusmn\cfrac{1}{2}$", "x≔Γ±½"),
         ]:
             with self.subTest(source=source):
                 self.assertEqual(re.sub(r"\s", "", line(self.one(source))),
@@ -476,6 +588,8 @@ class MathRendererTest(unittest.TestCase):
         rendered = 0
         for case in corpus["cases"]:
             value = formulas([r"\[", *case["tex"].splitlines(), r"\]"], "tex")
+            if case["name"] == "MathChoice":
+                self.assertEqual(grid(value[0]), ["DTSSSX", "      S_[SS]"])
             if value:
                 rendered += 1
                 text = "\n".join(grid(value[0]))
@@ -511,6 +625,177 @@ class MathRendererTest(unittest.TestCase):
         text = "".join(t for t, _ in value["segments"])
         self.assertEqual(text, unicodedata.normalize("NFC", "N\u0303in+2N\u0303out≤500"))
 
+    def test_display_draws_what_a_row_cannot_say(self):
+        def display(source):
+            return grid(formulas([r"\[", source, r"\]"], "tex")[0])
+        # A tall integral keeps its limits at the hooks: no row of their own.
+        self.assertEqual(display(r"\int_0^\pi f(x)\,dx=2"), ["⌠π", "⎮ f(x) dx = 2", "⌡0"])
+        self.assertEqual(line(self.one(r"$\int_0^1 f$")), "∫₀¹f")
+        # Labels over and under a stretched arrow, and a note under a relation.
+        self.assertEqual(display(r"A\xleftrightarrow[g]{f}B"), ["   f", "A ←─→ B", "   g"])
+        self.assertEqual(line(self.one(r"$A\xrightarrow[g]{f}B$")), "A⟶^[f]_[g]B")
+        self.assertEqual(display(r"x_n\underset{n\to\infty}{\longrightarrow}0"),
+                         ["x_[n] ⟶ 0", "  n→∞"])
+        # One hat over a sum, a combining hat over one symbol.
+        self.assertEqual(display(r"\widehat{x+y}=\hat x"), ["  ╱╲", "x + y = x̂"])
+        self.assertEqual(display(r"\boxed{E=mc^2}"), ["┌─────────┐", "│ E = mc² │", "└─────────┘"])
+        # A text-style fraction whose part needs rows is stacked, not dropped.
+        self.assertEqual(display(r"\begin{matrix}\frac{\vec{AB}}{2}\end{matrix}"),
+                         ["─→", "AB", "──", " 2"])
+
+    def test_display_operators_are_set_apart_as_in_tex(self):
+        for source, expected in [
+            # A sign is tight; a binary operator needs a left operand.
+            (r"-a+b=-c", "−a + b = −c"), (r"f(-1,-x)-1", "f(−1,−x) − 1"),
+            # An operator's own space and an explicit thin space are one cell.
+            (r"a\,=\,b", "a = b"), (r"a<=b", "a <= b"), (r"x:=y", "x := y"),
+            # Smaller styles stay compact, and text keeps its own hyphens.
+            (r"x^{a+b}+\text{a-b}", "x^[⁽a+b⁾] + a-b"),
+        ]:
+            with self.subTest(source=source):
+                self.assertEqual(grid(self.one(r"\[" + source + r"\]")), [expected])
+        # A formula cut at & is spaced as if whole, on either side of the sign.
+        for source in [r"\begin{aligned}a&=b\\&-c\end{aligned}", r"\begin{aligned}a=&b\\&-c\end{aligned}"]:
+            self.assertEqual(grid(self.one(r"\[" + source + r"\]"))[0].strip(), "a = b")
+        # A block that ends blank on the baseline has left the space.
+        self.assertEqual(grid(self.one(r"\[\left(\frac ab\right)^n=e\]")), ["⎛a⎞^[n]", "⎜─⎟ = e", "⎝b⎠"])
+
+    def test_limits_take_room_only_where_they_would_touch(self):
+        self.assertEqual(grid(self.one(r"\[\sum_{k=1}^n a\]")), [" n", " ∑ a", "k=1"])
+        self.assertEqual(grid(self.one(r"\[\sum_{k=1}^n\frac ab\]")), [" n  a", " ∑  ─", "k=1 b"])
+        self.assertEqual(grid(self.one(r"\[\prod_i c\]")), ["∏ c", "i"])
+
+    def test_drawn_strokes_are_marked_as_rules(self):
+        rows = formulas([r"\[", r"\frac ab+\sqrt{c}", r"\]"], "tex")[0]["rows"]
+        kinds = {text: kind for row in rows for text, kind in row}
+        self.assertEqual(kinds["─"], "rule")
+        self.assertEqual(kinds["√"], "rule")
+        self.assertEqual(kinds["c"], "")
+
+    def test_cancel_and_operator_arguments_on_a_row(self):
+        self.assertEqual(line(self.one(r"$\cancel{x}+\cancel{=}$")), "x̸+≠")
+        self.assertEqual(line(self.one(r"$\sin{x}+\sin x$")), "sin x+sin x")
+        self.assertEqual(line(self.one(r"$a\overset{!}{=}b$")), "a=^[!]b")
+
+    def test_dashes_are_ligatures_in_text_only(self):
+        self.assertEqual(line(self.one(r"$21\text{--}70\text{ mK}$")), "21–70 mK")
+        self.assertEqual(line(self.one(r"$\text{a---b, c-d}$")), "a—b, c-d")
+        # TeX sets minus signs in \mathrm, and typewriter has no ligature.
+        self.assertEqual(line(self.one(r"$a--b+\mathrm{c--d}$")), "a−−b+c−−d")
+        self.assertEqual(line(self.one(r"$\text{\texttt{--x}}$")), "--x")
+
+    def test_script_letters_are_for_variables_unicode_has(self):
+        source = (r"$L_{\mathrm{act}}+a_{ij}+x_k^{n-1}+A^T+\omega_h+z_{\max}+x_{\text{ref},k}"
+                  r"+K_g+c_\mu+e^{-i\omega t}+x_{i_j}+x_{i_g}$")
+        self.assertEqual(line(self.one(source)),
+                         "L_[act]+a_[ij]+x_[k]^[⁽n−1⁾]+A^[T]+ω_[h]+z_[max]+x_[ref,k]"
+                         "+K_[g]+c_[μ]+e^[⁽−iωt⁾]+x_[i_(j)]+x_[i_(g)]")
+        self.assertEqual(line(formulas([source], "tex", cells={"script_letters": True})[0]),
+                         "L_[act]+a_[ᵢⱼ]+x_[ₖ]^[ⁿ⁻¹]+A^[ᵀ]+ω_[ₕ]+z_[max]+x_[ref,k]"
+                         "+K_[g]+c_[μ]+e^[⁽−iωt⁾]+x_[iⱼ]+x_[i_(g)]")
+
+    def test_script_order_is_not_script_scope(self):
+        for terminal in (False, True):
+            cells = {"script_letters": terminal}
+            for base in ("V", r"\alpha", r"\thetaVar", r"\sqrt x", r"\frac ab", r"\sum", r"\int"):
+                for start, end, key in [("$", "$", "segments"), (r"\[", r"\]", "rows")]:
+                    with self.subTest(base=base, terminal=terminal, key=key):
+                        def read(tail):
+                            source = start + base + tail + end
+                            return formulas(source.splitlines(), "tex", r"\newcommand{\thetaVar}{\theta}", cells)[0]
+                        a, b = read("_g^2"), read("^2 _g" if key == "segments" else "^2 % comment\n _g")
+                        self.assertEqual(a[key], b[key])
+                        self.assertEqual(a["width"], b["width"])
+                        self.assertEqual(a.get("baseline"), b.get("baseline"))
+            def plain(source):
+                return "".join(t for t, _ in self.ask_cells(source, cells))
+            self.assertEqual(plain("$V_g^2$"), "Vg²")
+            self.assertEqual(plain("$V_{g^2}$"), "V₍g²₎")
+            self.assertEqual(plain("$x_{a_{b^2}}$"), "xa₍b²₎")
+            self.assertEqual(plain("$e^{-x^2/2}$"), "e⁽−x²/2⁾")
+        for source in ("V_g^", "V^_g", "V_g^2_h", "V^2^3"):
+            self.assertEqual(formulas(["$" + source + "$", r"\[" + source + r"\]"], "tex"), [])
+
+    def test_nested_script_geometry_does_not_depend_on_glyph_coverage(self):
+        for source, height, axis in [("V_g^2", 1, 0), ("V_{g^2}", 2, 0),
+                                     ("x^{i_j}", 2, 1), ("x_{i_j}", 2, 0),
+                                     (r"x_{a\phantom{b^2}}", 1, 0)]:
+            for terminal in (False, True):
+                value = formulas([r"\[" + source + r"\]"], "tex", cells={"script_letters": terminal})[0]
+                self.assertEqual((len(value["rows"]), value["baseline"]), (height, axis), source)
+
+    def test_fraction_scripts_use_existing_padding_first(self):
+        for source, bottom in [(r"\frac{a}{b_j}_k", "b_[j] _[k]"),
+                               (r"\frac{a}{b_{jk}}", "b_[jk]"),
+                               (r"\frac{abcdef}{b}_i", "   b  _[i]")]:
+            value = self.one(r"\[" + source + r"\]")
+            self.assertEqual(grid(value)[-1], bottom, source)
+
+    def test_style_follows_the_operand_not_its_surroundings(self):
+        choice = r"\mathchoice{D}{T}{S}{SS}"
+        self.assertEqual(line(self.one("$" + choice + "$")), "T")
+        for source, expected in [
+            (r"\frac{@}{@}", ["T", "─", "T"]),
+            (r"\sqrt[@]{@}", ["SS┌─", " ╲│D"]),
+            (r"\sum_{@}^{@}", ["S", "∑", "S"]),
+            (r"{\scriptstyle\frac{@}{@}}@", ["SS/SSD"]),
+            (r"\mathchoice{\frac ab}{T}{S}{SS}", ["a", "─", "b"]),
+            (r"x^{\frac{\mathchoice{D}{T}{\dfrac12}{z}}{h}}", ["x^[⁽z/h⁾]"]),
+            (r"x_{\mathchoice{D}{T}{\dfrac12}{z}}", ["x", " 1", " ─", " 2"]),
+        ]:
+            with self.subTest(source=source):
+                self.assertEqual(grid(self.one(r"\[" + source.replace("@", choice) + r"\]")), expected)
+        self.assertEqual(formulas([r"$\mathchoice{D}{T}{S}$", r"\[\mathchoice{D}{T}{S}\]"], "tex"), [])
+
+    def test_simple_script_letters_keep_their_width(self):
+        # One cell for one cell: only the characters differ.
+        cells = [{}, {"script_letters": True}]
+        for source in [r"$a_{ij}+x_k^n+A^T$", r"$x_{\mathrm{a}}+\beta_\rho^\chi$"]:
+            widths = [formulas([source], "tex", cells=c)[0]["width"] for c in cells]
+            self.assertEqual(widths[0], widths[1], source)
+
+    def test_every_script_is_marked_where_colour_shows_it(self):
+        # One meaning per colour: a script Unicode can write is still one.
+        def segments(source, **cells):
+            return self.ask_cells(source, cells)
+        self.assertEqual(segments(r"$V_g^2+128^\circ+f_0'$", script_letters=True),
+                         [["V", ""], ["g", "sub"], ["²", "sup"], ["+128°+f", ""], ["₀", "sub"], ["′", ""]])
+        self.assertEqual(segments(r"$V_g^2+f_0$"), [["V", ""], ["g", "sub"], ["²+f₀", ""]])
+
+    def ask_cells(self, source, cells):
+        return formulas([source], "tex", cells=cells)[0]["segments"]
+
+    def test_a_fraction_on_a_row_never_takes_the_next_factor_below(self):
+        for source, expected in [
+            (r"$\frac12K^2$", "½K²"), (r"$\frac{a}{b}c$", "(a/b)c"), (r"$\frac ab(c)$", "(a/b)(c)"),
+            (r"$\frac1N\sum x$", "(1/N)∑x"), (r"$\frac ab\sqrt c$", "(a/b)√c"),
+            # Nothing to separate from, or an operator already does.
+            (r"$\frac ab+c$", "a/b+c"), (r"$\frac ab\in S$", "a/b∈S"), (r"$x\frac ab$", "xa/b"),
+            (r"$x^{\frac12}$", "x^[⁽1/2⁾]"),
+        ]:
+            with self.subTest(source=source):
+                self.assertEqual(line(self.one(source)), expected)
+
+    def test_operator_names_stand_clear_on_both_sides(self):
+        for source, expected in [
+            (r"$E_J\cos\varphi$", "E_[J] cos φ"), (r"$2\sin(x)$", "2 sin(x)"),
+            (r"$-\cos x$", "−cos x"), (r"$(\cos x)$", "(cos x)"), (r"$a/\sin x$", "a/sin x"),
+        ]:
+            with self.subTest(source=source):
+                self.assertEqual(line(self.one(source)), expected)
+        self.assertEqual(grid(self.one(r"\[\frac12\cos x\]")), ["1", "─ cos x", "2"])
+
+    def test_accents_over_more_than_a_symbol(self):
+        self.assertEqual(line(self.one(r"$\hat{N_q}$")), "N̂_[q]")
+        # The mean of a square is not the square of a mean.
+        self.assertEqual(line(self.one(r"$\bar{x^2}+\bar x^2$")), "x̅²̅+x̄²")
+
+    def test_a_limit_at_an_integral_hook_needs_no_script_styling(self):
+        rows = formulas([r"\[", r"\int_a^\pi f=\sum_{k=1}^n x_g", r"\]"], "tex")[0]["rows"]
+        kinds = {text: kind for row in rows for text, kind in row}
+        self.assertEqual(kinds["g"], "sub")
+        self.assertEqual([k for k in kinds.values() if k], ["sub"])
+
     def test_degree_sign(self):
         self.assertEqual(line(self.one(r"$128^\circ$")), "128°")
         self.assertEqual(line(self.one(r"$x^{\circ}$")), "x°")
@@ -533,8 +818,8 @@ class MathRendererTest(unittest.TestCase):
             [r"\begin{align}", r"a&=\alpha\\", r"b&=a^2", r"\end{align}"], "tex")
         self.assertEqual(len(result), 1)
         self.assertTrue(result[0]["display"])
-        self.assertIn("a=α", grid(result[0]))
-        self.assertIn("b=a²", grid(result[0]))
+        self.assertIn("a = α", grid(result[0]))
+        self.assertIn("b = a²", grid(result[0]))
 
     def test_tex_comments_definitions_and_literal_environments(self):
         lines = [
@@ -567,6 +852,74 @@ class MathRendererTest(unittest.TestCase):
         for value, raw in zip(result, ["$z^2$", r"$\nu$"]):
             first, last = value["first"], value["last"]
             self.assertEqual(line.encode()[first[1] - 1:last[1] - 1].decode(), raw)
+
+
+class Protocol(unittest.TestCase):
+    """What kernel/README.md promises to every consumer, not only to Vim."""
+
+    def ask(self, *lines):
+        sent = "".join((l if isinstance(l, str) else json.dumps(l)) + "\n" for l in lines)
+        done = subprocess.run([KERNEL], input=sent, capture_output=True, text=True, timeout=20)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        return [json.loads(l) for l in done.stdout.splitlines()]
+
+    def test_formulas_asked_for_directly_match_a_document(self):
+        # A web editor knows its math ranges; it used to wrap each in dollars.
+        for tex, display in [(r"\omega_0+\Gamma_i^{\mathrm{eff}}", False),
+                             (r"\frac{a_i}{\sqrt{b}}", True), (r"\input{secret}", False)]:
+            lines = ["$$", tex, "$$"] if display else [f"${tex}$"]
+            whole, direct = self.ask({"id": 1, "lines": lines, "filetype": "markdown"},
+                                     {"id": 2, "math": [{"tex": tex, "display": display}]})
+            layout = direct["layouts"][0]
+            if layout is None:
+                self.assertEqual(whole["formulas"], [])
+                continue
+            for key, value in layout.items():
+                self.assertEqual(whole["formulas"][0][key], value)
+
+    def test_direct_formulas_take_definitions_and_keep_their_places(self):
+        reply, = self.ask({"id": 1, "context": r"\newcommand{\s}{\theta}",
+                           "math": [{"tex": r"\s"}, {"tex": r"\frac{"}, {"tex": "y"}]})
+        self.assertEqual([l and line(l) for l in reply["layouts"]], ["θ", None, "y"])
+
+    def test_deep_nesting_is_declined_and_the_kernel_goes_on(self):
+        for opening, closing in [("{", "}"), (r"\frac{", "}{y}"), (r"\sqrt{", "}"), ("x^{", "}"),
+                                 (r"\left(", r"\right)"), (r"\begin{matrix}", r"\end{matrix}")]:
+            deep, fine = ({"tex": opening * n + "x" + closing * n, "display": True}
+                          for n in (20000, 20))
+            layouts = self.ask({"id": 1, "math": [deep, fine]})[0]["layouts"]
+            self.assertIsNone(layouts[0], opening)
+            self.assertIsNotNone(layouts[1], opening)
+
+    def test_half_typed_math_always_gets_a_reply(self):
+        source = (ROOT / "examples/specimens.md").read_text()
+        found = re.findall(r"\$\$(.+?)\$\$|\$([^$\n]+)\$", source, re.S)
+        typed = [{"tex": tex[:k], "display": bool(k % 2)}
+                 for pair in found for tex in ["".join(pair)] for k in range(len(tex))]
+        self.assertGreater(len(typed), 100)
+        reply, = self.ask({"id": 1, "math": typed})
+        self.assertEqual(len(reply["layouts"]), len(typed))
+
+    def test_mathml_output_is_xml_for_every_answerable_formula(self):
+        # A browser consumer asks for MathML; whatever cells can draw, it gets.
+        from xml.dom import minidom
+        source = (ROOT / "examples/specimens.md").read_text()
+        found = [{"tex": a or b, "display": bool(a)}
+                 for a, b in re.findall(r"\$\$(.+?)\$\$|\$([^$\n]+)\$", source, re.S)]
+        cells, math = self.ask({"id": 1, "math": found},
+                               {"id": 2, "math": found, "output": "mathml"})
+        self.assertEqual(len(math["layouts"]), len(found))
+        for formula, cell, layout in zip(found, cells["layouts"], math["layouts"]):
+            if cell is not None:
+                self.assertIsNotNone(layout, formula["tex"])
+            if layout is not None:
+                root = minidom.parseString(layout["mathml"]).documentElement
+                self.assertEqual(root.tagName, "math")
+                self.assertEqual(root.getAttribute("display") == "block", formula["display"])
+
+    def test_the_protocol_version_can_be_asked(self):
+        done = subprocess.run([KERNEL, "--version"], capture_output=True, text=True, timeout=5)
+        self.assertRegex(done.stdout, r"^texinsitu \d+\.\d+\.\d+ protocol 1\n$")
 
 
 if __name__ == "__main__":

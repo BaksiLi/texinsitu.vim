@@ -42,8 +42,8 @@
    "source": "test-runner.js:52",
    "tex": "\\frac12 + \\frac3a - \\frac{b}5",
    "upstream": "1/2 + 3/a - b/5",
-   "ours": "1/2+3/a−b/5",
-   "policy": "The minus sign is U+2212, as UTR #25 asks, not the hyphen-minus."
+   "ours": "½+3/a−b/5",
+   "policy": "Halves, thirds and quarters are one character. The minus sign is U+2212, as UTR #25 asks, not the hyphen-minus."
   },
   {
    "source": "test-runner.js:59",
@@ -57,9 +57,9 @@
    "tex": "$$\\dfrac12\\times\\frac{1}p$$",
    "upstream": " 1     1 \n--- × ---\n 2     p ",
    "ours": [
-    "1 1",
-    "─×─",
-    "2 p"
+    "1   1",
+    "─ × ─",
+    "2   p"
    ],
    "policy": "Display fractions use a rule as wide as their operands."
   },
@@ -68,9 +68,9 @@
    "tex": "$$\\frac{a}b \\cdot \\frac{b}a \\; = \\; 1$$",
    "upstream": " a     b       \n--- ⋅ ---  =  1\n b     a       ",
    "ours": [
-    "a b",
-    "─⋅─ = 1",
-    "b a"
+    "a   b",
+    "─ ⋅ ─ = 1",
+    "b   a"
    ],
    "policy": "Display fractions use a rule as wide as their operands."
   },
@@ -79,13 +79,13 @@
    "tex": "$$\\dfrac{4}{\\pi}\\;=\\;1+\\dfrac{1^2}{2+\\dfrac{3^2}{2+\\dfrac{5^2}{2+\\ddots}}}$$",
    "upstream": " 4                  1²         \n---  =  1 + -------------------\n π                    3²       \n             2 + ------------- \n                        5²     \n                  2 + -------  \n                       2 + ⋱   ",
    "ours": [
-    "4        1²",
-    "─ = 1+───────",
-    "π         3²",
-    "      2+─────",
-    "           5²",
-    "        2+───",
-    "          2+⋱"
+    "4            1²",
+    "─ = 1 + ───────────",
+    "π              3²",
+    "        2 + ───────",
+    "                 5²",
+    "            2 + ───",
+    "                2+⋱"
    ],
    "policy": "Display fractions use a rule as wide as their operands."
   },

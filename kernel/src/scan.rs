@@ -26,7 +26,14 @@ pub struct Formula {
 }
 
 const MATH_ENVS: &[&str] = &[
-    "math", "displaymath", "equation", "align", "alignat", "flalign", "gather", "multline",
+    "math",
+    "displaymath",
+    "equation",
+    "align",
+    "alignat",
+    "flalign",
+    "gather",
+    "multline",
     "eqnarray",
 ];
 const LITERAL_ENVS: &[&str] = &["verbatim", "Verbatim", "lstlisting", "minted", "comment"];
@@ -70,7 +77,11 @@ fn place(source: &str, ranges: Vec<(usize, usize)>) -> Vec<Formula> {
             .enumerate()
             .filter(|(_, text)| !text.is_empty())
             .map(|(i, text)| {
-                [top + i + 1, if i == 0 { start - starts[top] + 1 } else { 1 }, text.len()]
+                [
+                    top + i + 1,
+                    if i == 0 { start - starts[top] + 1 } else { 1 },
+                    text.len(),
+                ]
             })
             .collect();
         found.push(Formula {
@@ -91,7 +102,10 @@ fn labels(raw: &str) -> String {
     while let Some(at) = rest.find("\\label") {
         rest = rest[at + 6..].trim_start();
         if let Some(body) = rest.strip_prefix('{') {
-            if let Some(close) = body.find(['{', '}']).filter(|&i| body.as_bytes()[i] == b'}') {
+            if let Some(close) = body
+                .find(['{', '}'])
+                .filter(|&i| body.as_bytes()[i] == b'}')
+            {
                 names.push(&body[..close]);
             }
         }
@@ -108,7 +122,12 @@ struct Tex<'a> {
 
 impl<'a> Tex<'a> {
     fn scan(s: &'a str) -> Self {
-        let mut tex = Tex { s, b: s.as_bytes(), defs: Definitions::new(), formulas: Vec::new() };
+        let mut tex = Tex {
+            s,
+            b: s.as_bytes(),
+            defs: Definitions::new(),
+            formulas: Vec::new(),
+        };
         tex.prose();
         tex
     }
@@ -148,7 +167,9 @@ impl<'a> Tex<'a> {
             "(" => self.math(i, end, b"\\)"),
             "[" => self.math(i, end, b"\\]"),
             "begin" => {
-                let Some((env, after)) = self.environment_name(end) else { return end };
+                let Some((env, after)) = self.environment_name(end) else {
+                    return end;
+                };
                 let base = env.trim_end_matches('*');
                 if MATH_ENVS.contains(&base) {
                     match self.environment_end(after, env) {
@@ -160,7 +181,9 @@ impl<'a> Tex<'a> {
                     }
                 } else if LITERAL_ENVS.contains(&base) {
                     let close = format!("\\end{{{env}}}");
-                    self.s[after..].find(&close).map_or(self.b.len(), |at| after + at + close.len())
+                    self.s[after..]
+                        .find(&close)
+                        .map_or(self.b.len(), |at| after + at + close.len())
                 } else {
                     after
                 }
@@ -191,7 +214,10 @@ impl<'a> Tex<'a> {
 
     /// End of the control sequence at `i`: a run of letters or one character.
     fn control(&self, i: usize) -> usize {
-        let letters = self.b[i + 1..].iter().take_while(|c| c.is_ascii_alphabetic()).count();
+        let letters = self.b[i + 1..]
+            .iter()
+            .take_while(|c| c.is_ascii_alphabetic())
+            .count();
         if letters > 0 {
             return i + 1 + letters;
         }
@@ -322,7 +348,9 @@ impl<'a> Tex<'a> {
     fn new_command(&mut self, end: usize) -> usize {
         let (values, after) = self.arguments(end, "*{[[{");
         if let [_, Some(name), count, default, Some(body)] = values[..] {
-            let count = count.and_then(|c| c.trim().parse::<usize>().ok()).unwrap_or(0);
+            let count = count
+                .and_then(|c| c.trim().parse::<usize>().ok())
+                .unwrap_or(0);
             let spec = if default.is_some() { "[" } else { "" }.to_string()
                 + &"{".repeat(count.saturating_sub(default.is_some() as usize));
             self.define(name, spec, default.map(str::to_string), body.to_string());
@@ -333,7 +361,12 @@ impl<'a> Tex<'a> {
     fn math_operator(&mut self, end: usize) -> usize {
         let (values, after) = self.arguments(end, "*{{");
         if let [_, Some(name), Some(body)] = values[..] {
-            self.define(name, String::new(), None, format!("\\operatorname{{{body}}}"));
+            self.define(
+                name,
+                String::new(),
+                None,
+                format!("\\operatorname{{{body}}}"),
+            );
         }
         after
     }
@@ -367,25 +400,46 @@ impl<'a> Tex<'a> {
         Some((self.s[j + 1..end - 1].trim(), end))
     }
 
-    /// Where math opened before `i` closes with `close`. Groups are passed
-    /// whole, so `\text{$x$}` stays inside; math cannot close a group it did
-    /// not open or continue past a blank line.
-    fn math_end(&self, i: usize, close: &[u8]) -> Option<usize> {
-        let mut j = i;
-        while j < self.b.len() {
-            if self.b[j..].starts_with(close) {
-                return Some(j + close.len());
+    /// Delimiters inside a group such as \text{$x$} belong to the group.
+    /// If its closing brace is still being typed, keep the first possible
+    /// end: otherwise the two dollars around "and" in $x_{i$ and $y$ pair up.
+    fn math_end(&self, mut i: usize, close: &[u8]) -> Option<usize> {
+        let mut depth = 0usize;
+        let mut pending = None;
+        while i < self.b.len() {
+            if self.b[i..].starts_with(close) {
+                i += close.len();
+                if depth == 0 {
+                    return Some(i);
+                }
+                pending.get_or_insert(i);
+                continue;
             }
-            j = match self.b[j] {
-                b'{' => self.group_end(j)?,
-                b'}' | b'$' => return None,
-                b'\\' => self.control(j),
-                b'%' => self.comment(j),
-                b'\n' if self.paragraph(j) => return None,
-                _ => j + 1,
-            };
+            match self.b[i] {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        pending = None;
+                    }
+                }
+                b'$' if depth == 0 => return None,
+                b'\\' => {
+                    i = self.control(i);
+                    continue;
+                }
+                b'%' => {
+                    i = self.comment(i);
+                    continue;
+                }
+                b'\n' if self.paragraph(i) => break,
+                _ => {}
+            }
+            i += 1;
         }
-        None
+        // In an unfinished group, a dollar after whitespace is more likely
+        // to open the next formula. Balanced input never uses this heuristic.
+        pending.filter(|&end| close != b"$" || !self.b[end - 2].is_ascii_whitespace())
     }
 
     fn environment_end(&self, i: usize, env: &str) -> Option<usize> {
@@ -430,9 +484,10 @@ pub fn markup(source: &str) -> Vec<(usize, usize)> {
     for line in source.split_inclusive('\n') {
         let b = line.as_bytes();
         let indent = b.iter().take(3).take_while(|&&c| c == b' ').count();
-        let marker = b.get(indent).filter(|c| **c == b'`' || **c == b'~').map(|&c| {
-            (c, b[indent..].iter().take_while(|&&d| d == c).count())
-        });
+        let marker = b
+            .get(indent)
+            .filter(|c| **c == b'`' || **c == b'~')
+            .map(|&c| (c, b[indent..].iter().take_while(|&&d| d == c).count()));
         let marker = marker.filter(|(_, n)| *n >= 3);
         if fence.is_some() || marker.is_some() {
             masked[offset..offset + b.len()].fill(b' ');
@@ -508,7 +563,12 @@ pub fn markup(source: &str) -> Vec<(usize, usize)> {
 fn has_blank_line(text: &[u8]) -> bool {
     text.split(|&c| c == b'\n')
         .skip(1)
-        .take(text.iter().filter(|&&c| c == b'\n').count().saturating_sub(1))
+        .take(
+            text.iter()
+                .filter(|&&c| c == b'\n')
+                .count()
+                .saturating_sub(1),
+        )
         .any(|line| line.iter().all(|&c| c == b' ' || c == b'\t'))
 }
 
@@ -551,7 +611,11 @@ mod tests {
     use super::*;
 
     fn raws(source: &str, filetype: &str) -> Vec<String> {
-        formulas(source, filetype, "").1.into_iter().map(|f| f.raw).collect()
+        formulas(source, filetype, "")
+            .1
+            .into_iter()
+            .map(|f| f.raw)
+            .collect()
     }
 
     #[test]
@@ -568,6 +632,18 @@ mod tests {
     }
 
     #[test]
+    fn an_unfinished_group_keeps_the_next_formula_intact() {
+        for partial in [r"$x_{i$", r"$x_{i", r"$x_{i\$$", r"$x_{i% $"] {
+            let source = format!("{partial}\n and $y^2$");
+            assert_eq!(raws(&source, "tex").last().unwrap(), "$y^2$", "{partial}");
+        }
+        assert_eq!(
+            raws(r"$x_{\text{$a$}}$ and $y$", "tex"),
+            [r"$x_{\text{$a$}}$", "$y$"]
+        );
+    }
+
+    #[test]
     fn environments_and_displays() {
         let source = "\\begin{equation}\n x \\begin{aligned}a\\end{aligned}\n\\end{equation}\n\
                       \\begin{figure}\\caption{$c$}\\end{figure}\n\\\\[2pt] $$d$$";
@@ -580,7 +656,9 @@ mod tests {
 
     #[test]
     fn definitions_with_defaults() {
-        let defs = definitions("\\newcommand{\\a}[2][x]{#1#2}\\newcommand\\b{B}\\DeclareMathOperator*{\\c}{c}");
+        let defs = definitions(
+            "\\newcommand{\\a}[2][x]{#1#2}\\newcommand\\b{B}\\DeclareMathOperator*{\\c}{c}",
+        );
         assert_eq!(defs["a"], ("[{".into(), Some("x".into()), "#1#2".into()));
         assert_eq!(defs["b"], ("".into(), None, "B".into()));
         assert_eq!(defs["c"].2, "\\operatorname{c}");
